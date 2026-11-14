@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071b2a">
+  <meta name="description" content="A calendar for two friends' Krillion Daily Dive scores.">
+  <title>Daily Dive Duel</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <main class="ocean">
+    <div class="depth depth-one" aria-hidden="true">- 010 M</div>
+    <div class="depth depth-two" aria-hidden="true">- 020 M</div>
+    <div class="depth depth-three" aria-hidden="true">- 030 M</div>
+    <header class="masthead">
+      <a class="brand" href="https://krillion.io/" target="_blank" rel="noreferrer"><span class="brand-icon">✳</span> KRILLION <span class="brand-slash">/</span> DAILY DIVE</a>
+      <a class="play-link" href="https://krillion.io/" target="_blank" rel="noreferrer">PLAY TODAY <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <section class="hero" aria-labelledby="page-title">
+      <div class="intro">
+        <p class="eyebrow"><span class="signal" aria-hidden="true"></span> TWO DIVERS · ONE OCEAN</p>
+        <h1 id="page-title">THE DAILY <em>DIVE</em> LOG<span class="cursor" aria-hidden="true">_</span></h1>
+        <p class="intro-copy">One dive a day. Two scores. One friendly rivalry beneath the surface.</p>
+      </div>
+      <figure class="duel-art">
+        <img src="/ocean-duel.svg" alt="Two colorful pixel submarines facing each other under the sea" width="640" height="440">
+        <figcaption><span id="hero-name-one">PLAYER 1</span><span class="versus">VS</span><span id="hero-name-two">PLAYER 2</span></figcaption>
+      </figure>
+    </section>
+
+    <section class="dashboard" aria-label="Daily Dive score calendar">
+      <div class="calendar-panel panel">
+        <div class="panel-top">
+          <div><p class="micro">MISSION LOG / DAILY DIVE</p><h2 id="month-label">LOADING</h2></div>
+          <div class="month-controls"><button id="previous-month" type="button" aria-label="Previous month">‹</button><button id="next-month" type="button" aria-label="Next month">›</button></div>
+        </div>
+        <div class="weekdays" aria-hidden="true"><span>SUN</span><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span></div>
+        <div class="calendar-grid" id="calendar-grid"></div>
+        <div class="legend"><span><i class="legend-dot first-dot"></i><b id="legend-one">PLAYER 1</b> WINS</span><span><i class="legend-dot second-dot"></i><b id="legend-two">PLAYER 2</b> WINS</span><span><i class="legend-dot tie-dot"></i>TIE</span><span><i class="legend-dot pending-dot"></i>PENDING</span></div>
+      </div>
+      <aside class="side-panel">
+        <section class="score-card panel" aria-label="Selected dive">
+          <p class="micro" id="selected-date">SELECTED DIVE</p>
+          <h2 class="dive-number" id="selected-dive">DAILY DIVE</h2>
+          <p class="result-label" id="selected-result">AWAITING RESULTS</p>
+          <div class="divider"></div>
+          <div class="score-row first"><span><i class="swatch first-dot"></i><span id="selected-name-one">PLAYER 1</span></span><strong id="selected-score-one">—</strong></div>
+          <div class="score-row second"><span><i class="swatch second-dot"></i><span id="selected-name-two">PLAYER 2</span></span><strong id="selected-score-two">—</strong></div>
+          <p class="card-bottom" id="selected-note">Paste copied Daily Dive results in your Telegram chat to fill this log.</p>
+        </section>
+        <section class="tally-card panel" aria-label="All-time wins">
+          <p class="micro">ALL-TIME / HEAD-TO-HEAD</p>
+          <div class="tally-row first"><span><span id="wins-name-one">PLAYER 1</span> WINS</span><strong id="wins-one">0</strong></div>
+          <div class="tally-row second"><span><span id="wins-name-two">PLAYER 2</span> WINS</span><strong id="wins-two">0</strong></div>
+          <div class="tally-row"><span>TIES</span><strong id="ties">0</strong></div>
+          <p class="points-note" id="completed-days">0 COMPLETED DIVES · ALL MONTHS</p>
+        </section>
+        <section class="tally-card panel" aria-label="All-time points and best scores">
+          <p class="micro">ALL-TIME / SCORE TOTALS</p>
+          <div class="tally-row first"><span id="totals-name-one">PLAYER 1</span><strong id="points-one">0</strong></div>
+          <div class="tally-row second"><span id="totals-name-two">PLAYER 2</span><strong id="points-two">0</strong></div>
+          <p class="points-note">BEST SINGLE DIVE: <span id="best-one">—</span> / <span id="best-two">—</span></p>
+        </section>
+      </aside>
+    </section>
+    <p class="error" id="error" role="alert" hidden></p>
+    <footer><span>◉ LIVE FROM THE DEEP</span><span>MADE FOR TWO DIVERS</span></footer>
+  </main>
+</body>
+</html>

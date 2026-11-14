@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+*.log
+*.tsbuildinfo
+.DS_Store
+__MACOSX/
+._*
+dist/
+coverage/
