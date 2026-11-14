@@ -7,8 +7,8 @@ This is an independent fan project, not affiliated with Krillion. Play the game 
 ## What you need
 
 - Node.js 22 or later and a free Cloudflare account.
-- A Telegram account for one person to set up the bot. The other person needs only their existing Telegram account.
-- A **new bot** created with [@BotFather](https://t.me/BotFather). Enable **Business Mode** for that bot in BotFather. Do not reuse another pair's bot token: a Telegram bot has one webhook destination.
+- A Telegram account for one person to set up the bot. The other person needs only their existing Telegram account. **Neither person needs Telegram Premium or a Telegram Business subscription.** Telegram says [connected bots are available to non-Premium users](https://core.telegram.org/api/bots/connected-business-bots).
+- A **new bot** created with [@BotFather](https://t.me/BotFather). Enable **Business Mode** for the *bot* in BotFather; this is a bot setting, not a subscription for either person. Do not reuse another pair's bot token: a Telegram bot has one webhook destination.
 
 ## Deploy your own copy
 
@@ -61,7 +61,7 @@ This is an independent fan project, not affiliated with Krillion. Play the game 
 
    Enter your Worker URL, BotFather token, and **the same** webhook secret. The script hides secret input and registers only the Telegram update types this app uses.
 
-6. In a **direct message to your new bot**, send `/start YOUR_SETUP_CODE`. The first account that does this claims this deployment. In Telegram **Settings → Chat Automation**, connect the bot to your account and allow it to access **only the one-to-one chat with your partner**. Ask your partner to send a normal message in that chat. The bot will DM you a confirmation button showing the first candidate's name and numeric Telegram ID; check both and press **Confirm**. Scores start with the current game date after confirmation. Messages from any other chat are ignored.
+6. In a **direct message to your new bot**, send `/start YOUR_SETUP_CODE`. The first account that does this claims this deployment. In your own Telegram account, open **Settings → Chat Automation** and connect the bot, allowing it to access **only the one-to-one chat with your partner**. Use Chat Automation, not the paid Telegram Business settings. [Telegram says every user can connect a bot there](https://telegram.org/blog/ai-bot-revolution-11-new-features?setln=en). Ask your partner to send a normal message in that chat. The bot will DM you a confirmation button showing the first candidate's name and numeric Telegram ID; check both and press **Confirm**. Scores start with the current game date after confirmation. Messages from any other chat are ignored.
 
 7. Both of you can now paste the full text from Krillion's Daily Dive **Copy result** button anywhere in that chat. Open your Worker URL to see the calendar. If desired, DM the bot `/names First Name | Second Name` to change the displayed names.
 
@@ -87,6 +87,7 @@ Local Telegram testing needs a temporary `.dev.vars` file containing the three s
 
 ## Troubleshooting
 
+- **Telegram asks for Premium:** This template uses the free connected-bot feature. Open **Settings → Chat Automation**, not **Telegram Business → Chatbots**, and update Telegram if Chat Automation is missing. If the Telegram app itself still shows a paywall, check its version and capture that screen before subscribing; the website cannot change Telegram's account settings.
 - **Bot does not see results:** Confirm BotFather Business Mode, Telegram Chat Automation access to the selected chat, webhook registration, and the owner's candidate confirmation. Results from before confirmation are intentionally excluded.
 - **Wrong candidate appeared:** Do not confirm it. Restrict Chat Automation to the intended chat, DM the bot `/reject`, then ask the intended partner to send a message. Only one candidate can be pending at a time.
 - **Business connection changed:** The bot keeps the first Business connection ID pinned. If you disconnect or reconfigure Chat Automation, disconnect the bot there first, DM it `/reconnect`, then connect it again with access only to the same chat. The confirmed player IDs, chat ID, and scores stay saved.
