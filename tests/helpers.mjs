@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 
 export function makeDb() {
   const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8"));
+  for (const file of ["0001_init.sql", "0002_reliability.sql"]) {
+    sqlite.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
+  }
   const prepare = (sql, params = []) => ({
     bind(...values) { return prepare(sql, values); },
     async first() { return sqlite.prepare(sql).get(...params) ?? null; },

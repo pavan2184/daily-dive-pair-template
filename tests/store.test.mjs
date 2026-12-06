@@ -40,7 +40,7 @@ test("scores are idempotent, conflicts are retained, and correction is audited",
   assert.equal(await saveScore(db, { ...row, score: 300, messageId: 6 }, "now"), "conflict");
   assert.equal((await listConflicts(db)).length, 1);
   assert.equal(await correctScore(db, "2026-11-14", 1, 300, 7, "later"), "corrected");
-  assert.equal(await correctScore(db, "2026-11-14", 1, 300, 7, "later"), "unchanged");
+  assert.equal(await correctScore(db, "2026-11-14", 1, 300, 7, "later"), "corrected");
   assert.equal(await correctScore(db, "2026-11-14", 2, 200, 8, "later"), "missing");
   assert.equal(db.raw.prepare("SELECT count(*) AS n FROM score_corrections").get().n, 1);
   assert.equal((await getMonth(db, "2026-11"))[0].score, 300);

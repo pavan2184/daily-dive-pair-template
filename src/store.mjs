@@ -61,6 +61,23 @@ export async function setNames(db, first, second) {
     .bind(first, second).run();
 }
 
+export async function getCommandReceipt(db, messageId) {
+  return db.prepare("SELECT command, result, reply_text AS replyText FROM command_receipts WHERE message_id = ? AND applied = 1")
+    .bind(messageId).first();
+}
+
+export async function runOwnerCommand(db, messageId, command, result, replyText, statements = []) {
+  const existing = await getCommandReceipt(db, messageId);
+  if (existing) return existing;
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO command_receipts (message_id, command, result, reply_text) VALUES (?, ?, ?, ?)")
+      .bind(messageId, command, result, replyText),
+    ...statements,
+    db.prepare("UPDATE command_receipts SET applied = 1 WHERE message_id = ? AND applied = 0").bind(messageId),
+  ]);
+  return getCommandReceipt(db, messageId);
+}
+
 export async function saveScore(db, result, now) {
   const { gameDate, playerSlot, diveNumber, score, messageId } = result;
   const inserted = await db.prepare(`INSERT OR IGNORE INTO scores
@@ -76,21 +93,35 @@ export async function saveScore(db, result, now) {
   return "conflict";
 }
 
-export async function correctScore(db, gameDate, playerSlot, newScore, commandMessageId, now) {
+export async function correctScore(db, gameDate, playerSlot, newScore, commandMessageId, now, label = "Score") {
+  const receipt = await getCommandReceipt(db, commandMessageId);
+  if (receipt) return receipt.result;
   const current = await db.prepare("SELECT score FROM scores WHERE game_date = ? AND player_slot = ?")
     .bind(gameDate, playerSlot).first();
-  if (!current) return "missing";
-  if (current.score === newScore) return "unchanged";
-  await db.batch([
+  const status = !current ? "missing" : current.score === newScore ? "unchanged" : "corrected";
+  const reply = status === "missing" ? "No score exists for that player and dive. Paste the copied result first." :
+    `${label}: ${status === "unchanged" ? "already" : "now"} ${newScore}.`;
+  const statements = status === "corrected" ? [
     db.prepare(`INSERT OR IGNORE INTO score_corrections
       (command_message_id, game_date, player_slot, previous_score, new_score, changed_at)
       SELECT ?, game_date, player_slot, score, ?, ? FROM scores
-      WHERE game_date = ? AND player_slot = ? AND score <> ?`)
-      .bind(commandMessageId, newScore, now, gameDate, playerSlot, newScore),
-    db.prepare("UPDATE scores SET score = ?, updated_at = ? WHERE game_date = ? AND player_slot = ? AND score <> ?")
-      .bind(newScore, now, gameDate, playerSlot, newScore),
-  ]);
-  return "corrected";
+      WHERE game_date = ? AND player_slot = ? AND score <> ?
+      AND EXISTS (SELECT 1 FROM command_receipts WHERE message_id = ? AND applied = 0)`)
+      .bind(commandMessageId, newScore, now, gameDate, playerSlot, newScore, commandMessageId),
+    db.prepare(`UPDATE scores SET score = ?, updated_at = ? WHERE game_date = ? AND player_slot = ? AND score <> ?
+      AND EXISTS (SELECT 1 FROM command_receipts WHERE message_id = ? AND applied = 0)`)
+      .bind(newScore, now, gameDate, playerSlot, newScore, commandMessageId),
+  ] : [];
+  return (await runOwnerCommand(db, commandMessageId, "correct", status, reply, statements)).result;
+}
+
+export async function getRevision(db) {
+  const row = await db.prepare("SELECT revision FROM public_revision WHERE id = 1").first();
+  return row?.revision ?? 0;
+}
+
+export async function getLastScore(db) {
+  return db.prepare("SELECT game_date AS gameDate, dive_number AS diveNumber FROM scores ORDER BY game_date DESC LIMIT 1").first();
 }
 
 export async function getMonth(db, month) {
