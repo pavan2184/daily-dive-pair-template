@@ -12,7 +12,7 @@ export function parseCopiedResult(text, messageId) {
   const lines = text.trim().split(/\r?\n/).map(line => line.trim());
   const header = lines[0] ?? "";
   if (/\b(unlimited|archive|practice|puffer|party|pack)\b/i.test(lines.slice(0, 3).join(" "))) return null;
-  const match = header.match(/^Krillion(?:\s+Daily\s+Dive)?\s*#\s*(\d{1,4})\b/i);
+  const match = header.match(/^Krillion(?:\s+Daily\s+Dive)?(?:\s+⟲)?\s*#\s*(\d{1,4})\b/i);
   if (!match) return null;
   const diveNumber = Number(match[1]);
   const gameDate = gameDateFromDive(diveNumber);

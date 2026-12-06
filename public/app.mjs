@@ -1,4 +1,4 @@
-import { diveForDate, monthCells, rowsToDays, shiftMonth, stateForDay } from "./calendar-model.mjs";
+import { advanceSelection, diveForDate, monthCells, needsScores, rowsToDays, shiftMonth, stateForDay } from "./calendar-model.mjs";
 
 const node = id => document.getElementById(id);
 const gameToday = () => {
@@ -13,6 +13,8 @@ let selected = today;
 let rows = [];
 let summary = { names: ["Player 1", "Player 2"], activatedOn: null, wins: [0, 0], ties: 0, completedDays: 0, points: [0, 0], best: [null, null] };
 let controller;
+let loadedRevision = null;
+let loadedMonth = null;
 
 const names = () => summary.names.map(name => name.toUpperCase());
 const setText = (id, value) => { node(id).textContent = String(value); };
@@ -61,17 +63,28 @@ function render() {
 
 async function refresh() {
   if (document.visibilityState === "hidden") return;
-  today = gameToday();
-  controller?.abort(); controller = new AbortController();
+  ({ today, selected, month } = advanceSelection({ today, selected, month }, gameToday()));
+  controller?.abort();
+  const active = new AbortController();
+  controller = active;
   try {
-    const [scoresResponse, summaryResponse] = await Promise.all([
-      fetch(`/api/scores?month=${month}`, { cache: "no-store", signal: controller.signal }),
-      fetch("/api/summary", { cache: "no-store", signal: controller.signal }),
-    ]);
-    if (!scoresResponse.ok || !summaryResponse.ok) throw new Error("Could not load scores");
-    const scoreData = await scoresResponse.json();
-    const summaryData = await summaryResponse.json();
-    rows = scoreData.scores; summary = summaryData;
+    const versionResponse = await fetch("/api/version", { cache: "no-store", signal: active.signal });
+    if (!versionResponse.ok) throw new Error("Could not check scores");
+    const { revision } = await versionResponse.json();
+    if (!Number.isSafeInteger(revision) || revision < 0) throw new Error("Invalid score revision");
+    if (needsScores(revision, loadedRevision, month, loadedMonth)) {
+      const requestedMonth = month;
+      const [scoresResponse, summaryResponse] = await Promise.all([
+        fetch(`/api/scores?month=${requestedMonth}`, { cache: "no-store", signal: active.signal }),
+        fetch("/api/summary", { cache: "no-store", signal: active.signal }),
+      ]);
+      if (!scoresResponse.ok || !summaryResponse.ok) throw new Error("Could not load scores");
+      const scoreData = await scoresResponse.json();
+      const summaryData = await summaryResponse.json();
+      rows = scoreData.scores; summary = summaryData;
+      loadedMonth = requestedMonth;
+      loadedRevision = revision;
+    }
     node("error").hidden = true;
     render();
   } catch (error) {

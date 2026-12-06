@@ -1,5 +1,15 @@
 const ANCHOR = Date.UTC(2026, 9, 24);
 
+export function needsScores(revision, loadedRevision, month, loadedMonth) {
+  return loadedRevision === null || revision !== loadedRevision || month !== loadedMonth;
+}
+
+export function advanceSelection(state, nextToday) {
+  if (nextToday === state.today) return state;
+  if (state.selected !== state.today) return { ...state, today: nextToday };
+  return { today: nextToday, selected: nextToday, month: nextToday.slice(0, 7) };
+}
+
 export function shiftMonth(month, delta) {
   const [year, number] = month.split("-").map(Number);
   return new Date(Date.UTC(year, number - 1 + delta, 1)).toISOString().slice(0, 7);

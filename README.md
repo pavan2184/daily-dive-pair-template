@@ -9,9 +9,9 @@
     <br /><br />
     <a href="#getting-started">Get started</a>
     &middot;
-    <a href="https://github.com/pavan2184/daily-dive-pair-template/issues/new">Report a bug</a>
+    <a href="../../issues/new">Report a bug</a>
     &middot;
-    <a href="https://github.com/pavan2184/daily-dive-pair-template/issues/new">Request a feature</a>
+    <a href="../../issues/new">Request a feature</a>
   </p>
 </div>
 
@@ -33,6 +33,7 @@
 - [API Reference](#api-reference)
 - [Authentication & Security](#authentication--security)
 - [Getting Started](#getting-started)
+- [Backups & Recovery](#backups--recovery)
 - [Bot Commands & Score Rules](#bot-commands--score-rules)
 - [Local Development](#local-development)
 - [Environment Variables](#environment-variables)
@@ -56,6 +57,7 @@ The project starts with an empty calendar. It includes generic pixel-ocean artwo
 
 - Accepts copied **Daily Dive** results from either confirmed player in their existing one-to-one chat.
 - Maps the dive number to the game's date, even when a result is pasted later.
+- Accepts archived copied results with the `Krillion ⟲ #17` header after the pair is confirmed.
 - Ignores other messages and game modes, deduplicates repeated copies, and retains conflicting scores for owner review.
 - Lets the owner correct a score with an audit record.
 
@@ -93,7 +95,8 @@ One Worker serves the webhook, public score endpoints, and static calendar asset
 ```text
 daily-dive-pair-template/
 ├── migrations/
-│   └── 0001_init.sql          # Pair, scores, conflicts, and audit tables
+│   ├── 0001_init.sql          # Pair, scores, conflicts, and audit tables
+│   └── 0002_reliability.sql   # Command receipts and public revision
 ├── public/
 │   ├── index.html             # Calendar page
 │   ├── styles.css             # Responsive pixel-ocean design
@@ -137,8 +140,10 @@ daily-dive-pair-template/
 | `scores` | Stores one score per player and game date |
 | `score_conflicts` | Retains a different submitted score without replacing the recorded one |
 | `score_corrections` | Audits owner changes to recorded scores |
+| `command_receipts` | Makes owner commands safe to replay after Telegram failures |
+| `public_revision` | Lets browsers check for changes with one small read |
 
-The schema is in [`migrations/0001_init.sql`](migrations/0001_init.sql). Each deployment begins with no pair and no scores.
+The schema is in [`migrations/`](migrations/). Each deployment begins with no pair and no scores. Existing deployments must apply all pending migrations before deploying this version.
 
 ---
 
@@ -148,9 +153,10 @@ The schema is in [`migrations/0001_init.sql`](migrations/0001_init.sql). Each de
 |--------|----------|--------|---------|
 | `GET` | `/api/scores?month=YYYY-MM` | Public | Scores and dive numbers for one month |
 | `GET` | `/api/summary` | Public | Display names, wins, ties, points, and best scores |
+| `GET` | `/api/version` | Public | Small revision number for change checks |
 | `POST` | `/api/telegram` | Telegram webhook secret | Processes setup and score updates |
 
-There is **no public score-write endpoint**. The calendar calls the two GET endpoints; only authenticated Telegram updates can change scores.
+There is **no public score-write endpoint**. The calendar checks `/api/version` every 30 seconds while visible, and reloads scores and summary only after a change or when viewing another month. Only authenticated Telegram updates can change scores.
 
 ---
 
@@ -173,6 +179,16 @@ There is **no public score-write endpoint**. The calendar calls the two GET endp
 - A new bot from [@BotFather](https://t.me/BotFather). Enable **Business Mode** for the *bot* in BotFather. This bot setting is not a paid subscription. [Telegram says connected bots do not require Premium](https://core.telegram.org/api/bots/connected-business-bots).
 
 Each pair needs its own bot token because a Telegram bot has one webhook destination. The other player needs no Cloudflare account or Telegram subscription.
+
+### Quick Setup Checklist
+
+1. Make a new repository with **Use this template** and create your own BotFather bot with **Business Mode** enabled.
+2. Create a D1 database, put its ID in `wrangler.jsonc`, and run the remote migrations.
+3. Deploy the Worker, store the three secrets, and register the webhook at the deployed HTTPS URL.
+4. DM the bot `/start YOUR_SETUP_CODE`, connect it at **Telegram Settings → Chat Automation** for only the chosen private chat, and confirm the partner candidate.
+5. Paste a copied Daily Dive result from each player and check the calendar. Run `/status` in the bot DM if setup is unclear.
+
+The detailed commands follow below. You can use Cloudflare's free plan; the project does not require Telegram Premium.
 
 ### 1. Create Your Repository
 
@@ -232,11 +248,33 @@ Enter your Worker URL, BotFather token, and the **same** webhook secret you stor
 3. Ask your partner to send a normal message in that chat.
 4. The bot will DM you the first candidate's name and numeric ID. Check both and press **Confirm**.
 
-Results from before confirmation are intentionally excluded. Messages from other chats or senders are ignored.
+The bot does not read earlier chat history. After confirmation, either player can paste an older copied Daily Dive result to backfill its game date. Messages from other chats or senders are ignored.
 
 ### 6. Play and View Scores
 
 Both players can paste the full text from Krillion's Daily Dive **Copy result** button anywhere in the confirmed chat. Open your Worker URL to view the calendar. Each player sees the same public page.
+
+As a quick check, paste one result from each player and verify that the selected day shows both scores and a winner or tie. In a direct message to the bot, `/status` shows whether the connection and pair are ready and the latest recorded dive.
+
+---
+
+## Backups & Recovery
+
+Keep backups **private** because a D1 export includes names, Telegram IDs, and scores. From your own deployment, export the remote database to a file outside the repository:
+
+```sh
+npx wrangler d1 export daily-dive-scores --remote --output=/private/path/daily-dive-backup.sql
+```
+
+To recover, first create a replacement D1 database and update its ID in `wrangler.jsonc`. Import the saved SQL into that empty database, then deploy the Worker and register the webhook again:
+
+```sh
+npx wrangler d1 execute daily-dive-scores --remote --file=/private/path/daily-dive-backup.sql
+npm run deploy
+npm run webhook:register
+```
+
+Check `/api/summary` and `/api/scores?month=YYYY-MM` before relying on the restored site. Store the backup securely; never commit it to GitHub. Cloudflare also provides [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) for recent recovery.
 
 ---
 
@@ -250,6 +288,7 @@ Both players can paste the full text from Krillion's Daily Dive **Copy result** 
 | `/correct #122 1 300` | Owner | Change an existing score for player 1; use `2` for the partner |
 | `/reject` | Owner | Reject an unconfirmed candidate |
 | `/reconnect` | Owner | Clear the pinned Business connection before reconnecting Chat Automation |
+| `/status` | Owner | Check connection, pair confirmation, and latest recorded dive |
 
 Send commands in a **direct message to the bot**, not in the shared chat.
 
@@ -257,6 +296,7 @@ Send commands in a **direct message to the bot**, not in the shared chat.
 - A higher score wins only when both players have submitted. Equal scores are a tie; a day with one or no scores stays pending.
 - Reposting the same result changes nothing. A different score for the same player and dive is held as a conflict instead of overwriting the original.
 - A correction changes an existing score only and creates an audit record. The partner cannot correct scores.
+- To backfill an old day, open that Daily Dive in Krillion and paste its copied result after the pair has been confirmed. Headers such as `Krillion ⟲ #17` are accepted. The bot ignores dive numbers whose game date is in the future and cannot recover old chat messages on its own.
 
 ---
 
@@ -292,6 +332,7 @@ Local Telegram testing needs a temporary `.dev.vars` file with the three secret 
 |---------|-------|
 | Telegram asks for Premium | Open **Settings → Chat Automation**, not **Telegram Business → Chatbots**, and update Telegram if Chat Automation is missing. Connected bots are available to non-Premium users. If Telegram itself still shows a paywall, capture that screen and check the app version before subscribing. |
 | Bot does not see results | Check BotFather Business Mode, access to the chosen chat in Chat Automation, webhook registration, and owner confirmation. |
+| A pasted older result is absent | Confirm the pair first, then paste the full copied result again. The bot cannot scan past chat history; `/status` shows the latest recorded dive. |
 | Wrong candidate appears | Do not confirm them. Restrict Chat Automation to the intended chat, DM `/reject`, and ask the right person to send a new message. |
 | Business connection changes | Disconnect the bot in Chat Automation, DM `/reconnect`, then connect it again to the same private chat. The pair IDs and scores remain saved. |
 | A score differs from the first copy | DM `/conflicts`, then use `/correct` if the recorded score needs changing. |
@@ -308,7 +349,7 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE).
 
 ## Contributing
 
-Contributions are welcome. Open an [issue](https://github.com/pavan2184/daily-dive-pair-template/issues/new) for a bug or feature request, or submit a pull request:
+Contributions are welcome. Open an [issue](../../issues/new) for a bug or feature request, or submit a pull request:
 
 1. Fork the repository.
 2. Create a branch such as `feature/calendar-improvement`.

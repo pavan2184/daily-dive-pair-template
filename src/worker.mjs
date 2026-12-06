@@ -1,5 +1,5 @@
 import { parseCopiedResult, parseCorrection } from "./game.mjs";
-import { addCandidate, claimPair, clearCandidates, confirmCandidate, correctScore, getCandidate, getMonth, getPair, getSummary, listConflicts, markCandidateNotified, resetConnection, saveScore, setConnection, setNames } from "./store.mjs";
+import { addCandidate, claimPair, confirmCandidate, correctScore, getCandidate, getCommandReceipt, getLastScore, getMonth, getPair, getRevision, getSummary, listConflicts, markCandidateNotified, runOwnerCommand, saveScore, setConnection } from "./store.mjs";
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 const validId = value => Number.isSafeInteger(value) && value > 0;
@@ -36,25 +36,52 @@ async function handleDirect(message, env, options) {
   }
   const pair = await getPair(env.DB);
   if (pair?.owner_id !== sender) return "ignored";
+  const previous = await getCommandReceipt(env.DB, message.message_id);
+  if (previous) {
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: sender, text: previous.replyText });
+    return previous.result;
+  }
   if (text === "/reject") {
-    const removed = pair.connection_id && await clearCandidates(env.DB, pair.connection_id);
-    await telegram(env, options.fetcher, "sendMessage", { chat_id: sender,
-      text: removed ? "Candidate rejected. Ask the right person to send a new message in your selected chat." : "There is no unconfirmed candidate to reject." });
-    return removed ? "candidate-rejected" : "ignored";
+    const candidate = pair.connection_id && !pair.partner_id && await env.DB.prepare("SELECT 1 FROM candidates WHERE connection_id = ? LIMIT 1").bind(pair.connection_id).first();
+    const result = candidate ? "candidate-rejected" : "ignored";
+    const reply = candidate ? "Candidate rejected. Ask the right person to send a new message in your selected chat." : "There is no unconfirmed candidate to reject.";
+    const statements = candidate ? [env.DB.prepare(`DELETE FROM candidates WHERE connection_id = ?
+      AND EXISTS (SELECT 1 FROM command_receipts WHERE message_id = ? AND applied = 0)`)
+      .bind(pair.connection_id, message.message_id)] : [];
+    const receipt = await runOwnerCommand(env.DB, message.message_id, "reject", result, reply, statements);
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: sender, text: receipt.replyText });
+    return receipt.result;
   }
   if (text === "/reconnect") {
-    await resetConnection(env.DB);
-    await telegram(env, options.fetcher, "sendMessage", { chat_id: sender,
-      text: "Business connection cleared. Reconnect this bot in Chat Automation, selecting only the same private chat. Your pair and scores stay saved." });
-    return "connection-reset";
+    const reply = "Business connection cleared. Reconnect this bot in Chat Automation, selecting only the same private chat. Your pair and scores stay saved.";
+    const receipt = await runOwnerCommand(env.DB, message.message_id, "reconnect", "connection-reset", reply, [
+      env.DB.prepare("DELETE FROM candidates WHERE EXISTS (SELECT 1 FROM command_receipts WHERE message_id = ? AND applied = 0)").bind(message.message_id),
+      env.DB.prepare(`UPDATE pair SET connection_id = NULL, connection_enabled = 0 WHERE id = 1
+        AND EXISTS (SELECT 1 FROM command_receipts WHERE message_id = ? AND applied = 0)`).bind(message.message_id),
+    ]);
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: sender, text: receipt.replyText });
+    return receipt.result;
   }
   const names = text.match(/^\/names\s+([^|]+)\|(.+)$/i);
   if (names) {
     const first = names[1].trim(); const second = names[2].trim();
     if (!validName(first) || !validName(second)) return "ignored";
-    await setNames(env.DB, first, second);
-    await telegram(env, options.fetcher, "sendMessage", { chat_id: sender, text: `Calendar names updated: ${first} and ${second}.` });
-    return "names-updated";
+    const receipt = await runOwnerCommand(env.DB, message.message_id, "names", "names-updated", `Calendar names updated: ${first} and ${second}.`, [
+      env.DB.prepare(`UPDATE pair SET owner_name = ?, partner_name = ? WHERE id = 1
+        AND EXISTS (SELECT 1 FROM command_receipts WHERE message_id = ? AND applied = 0)`)
+        .bind(first, second, message.message_id),
+    ]);
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: sender, text: receipt.replyText });
+    return receipt.result;
+  }
+  if (text === "/status") {
+    const last = await getLastScore(env.DB);
+    const connection = !pair.connection_id ? "not connected" : pair.connection_enabled ? "active" : "paused";
+    const confirmation = pair.partner_id ? "confirmed" : "waiting for partner confirmation";
+    const latest = last ? `${last.gameDate} (Dive #${last.diveNumber})` : "none yet";
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: sender,
+      text: `Connection: ${connection}\nPair: ${confirmation}\nLatest recorded dive: ${latest}` });
+    return "status-shown";
   }
   if (text === "/conflicts") {
     const conflicts = await listConflicts(env.DB);
@@ -64,10 +91,10 @@ async function handleDirect(message, env, options) {
   }
   const correction = parseCorrection(text);
   if (!correction) return "ignored";
-  const status = await correctScore(env.DB, correction.gameDate, correction.playerSlot, correction.score, message.message_id, now);
-  const reply = status === "missing" ? "No score exists for that player and dive. Paste the copied result first." :
-    `Dive #${correction.diveNumber}, player ${correction.playerSlot}: ${status === "unchanged" ? "already" : "now"} ${correction.score}.`;
-  await telegram(env, options.fetcher, "sendMessage", { chat_id: sender, text: reply });
+  const status = await correctScore(env.DB, correction.gameDate, correction.playerSlot, correction.score, message.message_id, now,
+    `Dive #${correction.diveNumber}, player ${correction.playerSlot}`);
+  const receipt = await getCommandReceipt(env.DB, message.message_id);
+  await telegram(env, options.fetcher, "sendMessage", { chat_id: sender, text: receipt.replyText });
   return status;
 }
 
@@ -111,7 +138,7 @@ async function handleBusiness(message, env, options) {
   }
   if (message.chat.id !== pair.chat_id || (sender !== pair.owner_id && sender !== pair.partner_id)) return "ignored";
   const result = parseCopiedResult(message.text, message.message_id);
-  if (!result || result.gameDate < pair.confirmed_on) return "ignored";
+  if (!result || result.gameDate > gameToday(options.now())) return "ignored";
   return saveScore(env.DB, { ...result, playerSlot: sender === pair.owner_id ? 1 : 2 }, options.now().toISOString());
 }
 
@@ -124,7 +151,7 @@ async function handleUpdate(update, env, options) {
 }
 
 export async function handleRequest(request, env, injected = {}) {
-  const options = { now: injected.now ?? (() => new Date()), fetcher: injected.fetcher ?? fetch };
+  const options = { now: injected.now ?? (() => new Date()), fetcher: injected.fetcher ?? fetch, logger: injected.logger ?? console };
   const url = new URL(request.url);
   if (url.pathname === "/api/scores") {
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
@@ -132,13 +159,19 @@ export async function handleRequest(request, env, injected = {}) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return json({ error: "Use month=YYYY-MM" }, 400);
     if (!env.DB) return json({ error: "Storage unavailable" }, 503);
     try { return json({ month, scores: await getMonth(env.DB, month) }); }
-    catch { return json({ error: "Storage unavailable" }, 503); }
+    catch { options.logger.error("Score read failed"); return json({ error: "Storage unavailable" }, 503); }
   }
   if (url.pathname === "/api/summary") {
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
     if (!env.DB) return json({ error: "Storage unavailable" }, 503);
     try { return json(await getSummary(env.DB)); }
-    catch { return json({ error: "Storage unavailable" }, 503); }
+    catch { options.logger.error("Summary read failed"); return json({ error: "Storage unavailable" }, 503); }
+  }
+  if (url.pathname === "/api/version") {
+    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    if (!env.DB) return json({ error: "Storage unavailable" }, 503);
+    try { return json({ revision: await getRevision(env.DB) }); }
+    catch { options.logger.error("Revision read failed"); return json({ error: "Storage unavailable" }, 503); }
   }
   if (url.pathname === "/api/telegram") {
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -153,7 +186,7 @@ export async function handleRequest(request, env, injected = {}) {
       if (!update || typeof update !== "object") throw new Error("Invalid update");
     } catch { return json({ error: "Invalid JSON" }, 400); }
     try { return json({ status: await handleUpdate(update, env, options) }); }
-    catch { return json({ error: "Update unavailable; retry later" }, 503); }
+    catch { options.logger.error("Telegram update failed; retry requested"); return json({ error: "Update unavailable; retry later" }, 503); }
   }
   if (url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
   if (!["GET", "HEAD"].includes(request.method)) return json({ error: "Method not allowed" }, 405);
