@@ -17,6 +17,8 @@
 
 The service owner runs one Cloudflare Worker, D1 database, Queue, and Telegram bot. Other pairs need no Cloudflare account, hosting setup, or BotFather bot. Each pair gets its own unlisted calendar link. Anyone with that link can view its player names and scores.
 
+**Live service:** [Open Daily Dive Shared](https://daily-dive-shared.pavanmadhup.workers.dev/) or [start @daily_dive_pairs_bot](https://t.me/daily_dive_pairs_bot). The service is hosted by Pavan; these links are for players who want their own pair calendar.
+
 This is an independent fan project, not affiliated with [Krillion](https://krillion.io/). It accepts copied **Daily Dive** results only. It does not track locations, read Find My, or send the personal reminders used by any existing pair. The old single-pair version is available at the `pair-template-v1.0.0` Git tag.
 
 ## For players
