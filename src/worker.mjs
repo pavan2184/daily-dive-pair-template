@@ -66,11 +66,11 @@ async function direct(message, env, options, url) {
     const pair = existing ?? await createPair(env.DB, sender, displayName(message.from), options.randomSlug(), options.now().toISOString());
     await send(pair.activated_on ?
       `Your calendar: ${site(url, pair)}` :
-      "Connect this bot in Telegram Settings → Chat Automation to only your chosen private chat. Ask your partner to message you there. I will ask you to confirm them, then they will approve joining.");
+      `Set up your Daily Dive pair:\n\n1. In Telegram Settings → Chat Automation, add @${env.BOT_USERNAME}.\n2. Choose “Only Selected Chats” and select just your private chat with your partner. Turn on “Reply to Messages”, then save.\n3. Ask your partner to send a NEW message in that chat after you save. I’ll DM you their name and Telegram ID. Check both, then tap “Confirm partner”.\n4. Send them the invite link I give you. They open it and approve; then you both get the calendar link.\n\nOnly copied Daily Dive results are saved. Anyone with the calendar link can view names and scores.`);
     return existing ? "existing" : "created";
   }
   if (text === "/help") {
-    await send("Start a pair with /start. After both approve, paste copied Daily Dive results in your chat. The calendar is public to anyone with its link. Quiet chats may miss the 1 PM reminder. Use /status, /conflicts, /correct #DIVE 1|2 SCORE, /names FIRST | SECOND, or /deletepair LINK-CODE.");
+    await send("Send /start for setup steps or your calendar link. After both players approve, paste copied Daily Dive results anywhere in your chosen chat. Older dives work too.\n\nOwner commands: /status checks the pair; /reject clears a candidate; /reconnect resets the chat connection; /names First | Second changes public names; /conflicts lists disputed copies; /correct #122 1 300 corrects a score (1 = owner, 2 = partner).\n\nEither player can use /deletepair LINK-CODE to delete a pair. The link code is the end of its calendar URL. Anyone with that URL can view names and scores. The 1 PM Singapore reminder is best effort when Telegram allows a shared-chat reply.");
     return "help";
   }
   if (text.startsWith("/deletepair ")) {

@@ -24,8 +24,8 @@ This is an independent fan project, not affiliated with [Krillion](https://krill
 ## For players
 
 1. One player opens the service bot and sends `/start`.
-2. In Telegram **Settings → Chat Automation**, connect the bot and allow it access **only** to your chosen one-to-one chat. Telegram says a connected Business bot [does not require Premium](https://core.telegram.org/api/bots/connected-business-bots), but an account can connect only one Business bot at a time.
-3. Ask your partner to send a message in that chat. The bot privately shows you their name and numeric Telegram ID. Check them and tap **Confirm partner**.
+2. In Telegram **Settings → Chat Automation**, add `@daily_dive_pairs_bot`. Choose **Only Selected Chats**, select just your chosen one-to-one chat, enable **Reply to Messages**, and save. Telegram says a connected Business bot [does not require Premium](https://core.telegram.org/api/bots/connected-business-bots), but an account can connect only one Business bot at a time.
+3. After saving, ask your partner to send a **new** message in that chat. The bot privately shows you their name and numeric Telegram ID. Check them and tap **Confirm partner**.
 4. Send the invitation link the bot gives you to that partner. They open it and approve joining. The bot sends both of you the calendar link. Recording starts only after both approvals.
 5. Play [Daily Dive](https://krillion.io/) and paste the copied result anywhere in that chat. Older copied results are accepted too. Duplicates do not create extra scores; conflicting copies are kept for owner review.
 
