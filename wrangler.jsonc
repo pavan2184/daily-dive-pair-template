@@ -25,6 +25,6 @@
   "vars": {
     "MAX_PAIRS": "50",
     "BOT_USERNAME": "REPLACE_WITH_BOT_USERNAME",
-    "PUBLIC_ORIGIN": "REPLACE_WITH_WORKER_ORIGIN"
+    "PUBLIC_ORIGIN": "https://daily-dive-shared.pavanmadhup.workers.dev"
   }
 }
