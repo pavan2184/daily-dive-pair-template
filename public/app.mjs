@@ -1,6 +1,8 @@
 import { advanceSelection, diveForDate, monthCells, needsScores, rowsToDays, shiftMonth, stateForDay } from "./calendar-model.mjs";
 
 const node = id => document.getElementById(id);
+const pairSlug = location.pathname.match(/^\/p\/([A-Za-z0-9_-]{8,64})\/?$/)?.[1];
+const pairApi = route => `/api/p/${pairSlug}/${route}`;
 const gameToday = () => {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   const part = type => parts.find(item => item.type === type)?.value;
@@ -68,15 +70,15 @@ async function refresh() {
   const active = new AbortController();
   controller = active;
   try {
-    const versionResponse = await fetch("/api/version", { cache: "no-store", signal: active.signal });
+    const versionResponse = await fetch(pairApi("version"), { cache: "no-store", signal: active.signal });
     if (!versionResponse.ok) throw new Error("Could not check scores");
     const { revision } = await versionResponse.json();
     if (!Number.isSafeInteger(revision) || revision < 0) throw new Error("Invalid score revision");
     if (needsScores(revision, loadedRevision, month, loadedMonth)) {
       const requestedMonth = month;
       const [scoresResponse, summaryResponse] = await Promise.all([
-        fetch(`/api/scores?month=${requestedMonth}`, { cache: "no-store", signal: active.signal }),
-        fetch("/api/summary", { cache: "no-store", signal: active.signal }),
+        fetch(`${pairApi("scores")}?month=${requestedMonth}`, { cache: "no-store", signal: active.signal }),
+        fetch(pairApi("summary"), { cache: "no-store", signal: active.signal }),
       ]);
       if (!scoresResponse.ok || !summaryResponse.ok) throw new Error("Could not load scores");
       const scoreData = await scoresResponse.json();
@@ -98,6 +100,7 @@ node("previous-month").addEventListener("click", () => { month = shiftMonth(mont
 node("next-month").addEventListener("click", () => { month = shiftMonth(month, 1); selected = `${month}-01`; render(); refresh(); });
 document.addEventListener("visibilitychange", refresh);
 window.addEventListener("focus", refresh);
-window.setInterval(refresh, 30_000);
+window.setInterval(refresh, 300_000);
 render();
-refresh();
+if (pairSlug) refresh();
+else { node("error").textContent = "Open your pair's calendar link from Telegram."; node("error").hidden = false; }

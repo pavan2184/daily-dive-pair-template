@@ -1,19 +1,30 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "daily-dive-pair",
+  "name": "daily-dive-shared",
   "main": "./src/worker.mjs",
   "compatibility_date": "2026-11-14",
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "html_handling": "none",
+    "run_worker_first": ["/api/*", "/p/*", "/"]
   },
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "daily-dive-scores",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_name": "daily-dive-shared-scores",
+      "database_id": "b00a440a-3330-419d-9811-63e90de90a1b",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+  "queues": {
+    "producers": [{ "binding": "REMINDERS", "queue": "daily-dive-reminders" }],
+    "consumers": [{ "queue": "daily-dive-reminders", "max_batch_size": 1, "max_concurrency": 1 }]
+  },
+  "triggers": { "crons": ["0 5 * * *"] },
+  "vars": {
+    "MAX_PAIRS": "50",
+    "BOT_USERNAME": "REPLACE_WITH_BOT_USERNAME",
+    "PUBLIC_ORIGIN": "REPLACE_WITH_WORKER_ORIGIN"
+  }
 }
