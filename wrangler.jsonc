@@ -24,7 +24,7 @@
   "triggers": { "crons": ["0 5 * * *"] },
   "vars": {
     "MAX_PAIRS": "50",
-    "BOT_USERNAME": "REPLACE_WITH_BOT_USERNAME",
+    "BOT_USERNAME": "daily_dive_pairs_bot",
     "PUBLIC_ORIGIN": "https://daily-dive-shared.pavanmadhup.workers.dev"
   }
 }
