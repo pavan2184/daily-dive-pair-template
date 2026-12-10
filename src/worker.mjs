@@ -1,4 +1,9 @@
-import { parseCopiedResult, parseCorrection } from "./game.mjs";
+import { gameDateFromDive, parseCopiedResult, parseCorrection } from "./game.mjs";
+import { createGroup, getGroupByChat, getGroupById, getGroupBySlug, getGroupMonth,
+  getGroupPlayers, getGroupAllScores, joinGroup, saveGroupScore, correctGroupScore, leaveGroup,
+  forgetGroupPlayer, deleteGroup, getGroupConflicts, queueGroupReminders, setGroupReminderStatus,
+  claimGroupReminderDelivery } from "./group-store.mjs";
+import { summarizeGroup } from "../public/group-model.mjs";
 import {
   approveCandidate, correctPairScore, createPair, deletePair, getCandidate,
   getPairByConnection, getPairById, getPairByOwner, getPairBySlug, getPairLastScore,
@@ -27,6 +32,8 @@ const messageTime = (message, now) => {
   return new Date(Math.min(seconds * 1000, now.getTime())).toISOString();
 };
 const site = (url, pair) => `${url.origin}/p/${pair.slug}`;
+const groupSite = (url, group) => `${url.origin}/g/${group.slug}`;
+const nextGameDate = date => new Date(Date.parse(`${gameToday(date)}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 
 async function telegram(env, fetcher, method, payload) {
   const response = await fetcher(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
@@ -68,6 +75,10 @@ async function direct(message, env, options, url) {
       `Your calendar: ${site(url, pair)}` :
       `Set up your Daily Dive pair:\n\n1. In Telegram Settings → Chat Automation, add @${env.BOT_USERNAME}.\n2. Choose “Only Selected Chats” and select just your private chat with your partner. Turn on “Reply to Messages”, then save.\n3. Ask your partner to send a NEW message in that chat after you save. I’ll DM you their name and Telegram ID. Check both, then tap “Confirm partner”.\n4. Send them the invite link I give you. They open it and approve; then you both get the calendar link.\n\nOnly copied Daily Dive results are saved. Anyone with the calendar link can view names and scores.`);
     return existing ? "existing" : "created";
+  }
+  if (text === "/group" || text === "/start group") {
+    await send(`To start a group calendar, add @${env.BOT_USERNAME} to your Telegram group. A group admin sends /dive_setup there, then each player taps Join. Paste copied Daily Dive results anywhere in the group. Anyone with the calendar link can view names and scores. The bot receives group messages to find results, but stores only Daily Dive scores.`);
+    return "group-help";
   }
   if (text === "/help") {
     await send("Send /start for setup steps or your calendar link. After both players approve, paste copied Daily Dive results anywhere in your chosen chat. Older dives work too.\n\nOwner commands: /status checks the pair; /reject clears a candidate; /reconnect resets the chat connection; /names First | Second changes public names; /conflicts lists disputed copies; /correct #122 1 300 corrects a score (1 = owner, 2 = partner).\n\nEither player can use /deletepair LINK-CODE to delete a pair. The link code is the end of its calendar URL. Anyone with that URL can view names and scores. The 1 PM Singapore reminder is best effort when Telegram allows a shared-chat reply.");
@@ -142,6 +153,8 @@ async function connection(update, env) {
 
 async function callback(query, env, options, url) {
   const sender = query?.from?.id;
+  if (["group", "supergroup"].includes(query?.message?.chat?.type))
+    return groupCallback(query, env, options);
   if (!validId(sender) || query.message?.chat?.id !== sender || query.message?.chat?.type !== "private" ||
       typeof query.id !== "string") return "ignored";
   const confirm = query.data?.match(/^pair:confirm:(\d+):(\d+)$/);
@@ -195,11 +208,163 @@ async function business(message, env, options) {
   return savePairScore(env.DB, pair.id, { ...result, playerSlot: sender === pair.owner_id ? 1 : 2 }, options.now().toISOString());
 }
 
+async function groupCallback(query, env, options) {
+  const forget = query?.data?.match(/^group:forget:(\d+):(\d+)$/);
+  const deletion = query?.data?.match(/^group:delete:(\d+)$/);
+  if (forget || deletion) {
+    if (!validId(query?.from?.id) || !Number.isSafeInteger(query.message?.chat?.id) ||
+        typeof query.id !== "string") return "ignored";
+    const group = await getGroupById(env.DB, Number((forget || deletion)[1]));
+    if (!group || group.chat_id !== query.message.chat.id) return "ignored";
+    if (forget) {
+      if (query.from.id !== Number(forget[2])) return "ignored";
+      if (!await forgetGroupPlayer(env.DB, group.id, query.from.id)) return "ignored";
+      await telegram(env, options.fetcher, "answerCallbackQuery", { callback_query_id: query.id,
+        text: "Your scores were deleted.", show_alert: true });
+      return "group-forgotten";
+    }
+    if (!await isGroupAdmin(env, options, group.chat_id, query.from.id)) return "ignored";
+    await deleteGroup(env.DB, group.id);
+    await telegram(env, options.fetcher, "answerCallbackQuery", { callback_query_id: query.id,
+      text: "Group calendar deleted.", show_alert: true });
+    return "group-deleted";
+  }
+  const groupId = Number(query?.data?.match(/^group:join:(\d+)$/)?.[1]);
+  if (!validId(groupId) || !validId(query?.from?.id) || typeof query.id !== "string" ||
+      !Number.isSafeInteger(query.message?.chat?.id)) return "ignored";
+  const group = await getGroupById(env.DB, groupId);
+  if (!group?.active || group.chat_id !== query.message.chat.id) return "ignored";
+  const result = await joinGroup(env.DB, group, query.from.id, displayName(query.from),
+    gameToday(options.now()), options.now().toISOString(), Number(env.MAX_GROUP_PLAYERS) || 12);
+  await telegram(env, options.fetcher, "answerCallbackQuery", { callback_query_id: query.id,
+    text: result === "joined" ? "You're in! Paste your Daily Dive result here." :
+      result === "already" ? "You're already in." : "This group is full.",
+    show_alert: result === "full" });
+  return result === "joined" ? "group-joined" : result === "already" ? "group-already" : "group-full";
+}
+
+async function isGroupAdmin(env, options, chatId, userId) {
+  const admins = await telegram(env, options.fetcher, "getChatAdministrators", { chat_id: chatId });
+  return admins.some(admin => admin.user?.id === userId &&
+    ["creator", "administrator"].includes(admin.status));
+}
+
+async function groupMessage(message, env, options, url) {
+  const chat = message?.chat;
+  if (!["group", "supergroup"].includes(chat?.type) || !Number.isSafeInteger(chat.id) ||
+      !validId(message?.from?.id) || message.from.is_bot || message.sender_chat ||
+      !validId(message.message_id)) return "ignored";
+  const text = typeof message.text === "string" ? message.text.trim() : "";
+  if (/^\/dive_setup(?:@\w+)?$/i.test(text)) {
+    if (!await isGroupAdmin(env, options, chat.id, message.from.id)) return "ignored";
+    const { group, created } = await createGroup(env.DB, {
+      slug: options.randomSlug(), chatId: chat.id, title: String(chat.title || "Daily Dive group").slice(0, 80),
+      ownerId: message.from.id, now: options.now().toISOString(), limit: Number(env.MAX_GROUPS) || 25,
+    });
+    if (!group) {
+      await telegram(env, options.fetcher, "sendMessage", { chat_id: chat.id,
+        text: "Group signup is full right now. Please try later." });
+      return "group-full";
+    }
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: chat.id,
+      text: `Daily Dive group calendar: ${groupSite(url, group)}\n\nTap Join if you want your name and scores on this unlisted calendar. Anyone with the link can view them. This bot can receive group messages but only saves copied Daily Dive scores from joined players.`,
+      reply_markup: { inline_keyboard: [[{ text: "Join Daily Dive", callback_data: `group:join:${group.id}` }]] } });
+    return created ? "group-created" : "group-existing";
+  }
+  const group = await getGroupByChat(env.DB, chat.id);
+  if (!group?.active) return "ignored";
+  if (/^\/dive_join(?:@\w+)?$/i.test(text)) {
+    const result = await joinGroup(env.DB, group, message.from.id, displayName(message.from),
+      gameToday(options.now()), options.now().toISOString(), Number(env.MAX_GROUP_PLAYERS) || 12);
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: chat.id,
+      text: result === "joined" ? `${displayName(message.from)} joined the Daily Dive calendar.` :
+        result === "already" ? "You're already in." : "This group calendar is full." });
+    return result === "joined" ? "group-joined" : result;
+  }
+  if (/^\/dive_leave(?:@\w+)?$/i.test(text)) {
+    const left = await leaveGroup(env.DB, group.id, message.from.id, nextGameDate(options.now()));
+    if (left) await telegram(env, options.fetcher, "sendMessage", { chat_id: chat.id,
+      text: "You leave the scoreboard from the next dive. Your past scores remain. Use /dive_forget to erase them." });
+    return left ? "group-left" : "ignored";
+  }
+  if (/^\/dive_roster(?:@\w+)?$/i.test(text)) {
+    if (!await isGroupAdmin(env, options, chat.id, message.from.id)) return "ignored";
+    const players = await getGroupPlayers(env.DB, group.id);
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: chat.id,
+      text: players.length ? players.map(player => `${player.name}: ${player.userId}`).join("\n") : "No players have joined yet." });
+    return "group-roster";
+  }
+  if (/^\/dive_conflicts(?:@\w+)?$/i.test(text)) {
+    if (!await isGroupAdmin(env, options, chat.id, message.from.id)) return "ignored";
+    const conflicts = await getGroupConflicts(env.DB, group.id);
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: chat.id,
+      text: conflicts.length ? conflicts.map(row => `${row.gameDate}, ${row.userId}: ${row.score} (message ${row.messageId})`).join("\n") : "No conflicting scores." });
+    return "group-conflicts";
+  }
+  if (/^\/dive_forget(?:@\w+)?$/i.test(text)) {
+    const player = await env.DB.prepare("SELECT 1 FROM group_players WHERE group_id = ? AND user_id = ?")
+      .bind(group.id, message.from.id).first();
+    if (!player) return "ignored";
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: chat.id,
+      text: "Delete all your Daily Dive scores from this group's calendar? This cannot be undone.",
+      reply_markup: { inline_keyboard: [[{ text: "Delete my scores", callback_data: `group:forget:${group.id}:${message.from.id}` }]] } });
+    return "forget-pending";
+  }
+  const remove = text.match(/^\/dive_remove(?:@\w+)?\s+(\d+)$/i);
+  if (remove) {
+    if (!await isGroupAdmin(env, options, chat.id, message.from.id)) return "ignored";
+    const userId = Number(remove[1]);
+    if (!validId(userId)) return "ignored";
+    const left = await leaveGroup(env.DB, group.id, userId, nextGameDate(options.now()));
+    if (left) await telegram(env, options.fetcher, "sendMessage", { chat_id: chat.id,
+      text: "Player removed from future dives. Past scores remain." });
+    return left ? "group-removed" : "ignored";
+  }
+  if (/^\/dive_delete(?:@\w+)?$/i.test(text)) {
+    if (!await isGroupAdmin(env, options, chat.id, message.from.id)) return "ignored";
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: chat.id,
+      text: "Delete this group's calendar and all scores? This cannot be undone.",
+      reply_markup: { inline_keyboard: [[{ text: "Delete group calendar", callback_data: `group:delete:${group.id}` }]] } });
+    return "delete-pending";
+  }
+  const correction = text.match(/^\/dive_correct(?:@\w+)?\s+#?(\d{1,4})\s+(\d+)\s+(\d{1,4})$/i);
+  if (correction) {
+    if (!await isGroupAdmin(env, options, chat.id, message.from.id)) return "ignored";
+    const gameDate = gameDateFromDive(Number(correction[1]));
+    const userId = Number(correction[2]), score = Number(correction[3]);
+    if (!gameDate || gameDate > gameToday(options.now()) || !validId(userId) || score > 700) return "ignored";
+    const status = await correctGroupScore(env.DB, { groupId: group.id, userId, gameDate, score,
+      messageId: message.message_id, actorId: message.from.id, now: options.now().toISOString() });
+    await telegram(env, options.fetcher, "sendMessage", { chat_id: chat.id,
+      text: status === "corrected" ? `Corrected Dive #${correction[1]} score to ${score}.` :
+        status === "missing" ? "No score exists for that player and dive." : "Score already matches." });
+    return status;
+  }
+  const result = parseCopiedResult(text, message.message_id);
+  if (!result || result.gameDate > gameToday(options.now())) return "ignored";
+  const status = await saveGroupScore(env.DB, group.id, message.from.id, result, options.now().toISOString());
+  if (status === "recorded") try { await telegram(env, options.fetcher, "sendMessage", {
+    chat_id: chat.id, text: `Saved ${displayName(message.from)}'s Dive #${result.diveNumber} score: ${result.score}.\n${groupSite(url, group)}`,
+    reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
+  }); } catch { options.logger.error("Group score acknowledgement failed"); }
+  return status;
+}
+
 async function update(body, env, options, url) {
-  if (body?.message) return direct(body.message, env, options, url);
+  if (body?.message) return ["group", "supergroup"].includes(body.message.chat?.type) ?
+    groupMessage(body.message, env, options, url) : direct(body.message, env, options, url);
   if (body?.business_connection) return connection(body.business_connection, env);
   if (body?.callback_query) return callback(body.callback_query, env, options, url);
   if (body?.business_message) return business(body.business_message, env, options);
+  if (body?.my_chat_member) {
+    const member = body.my_chat_member;
+    if (!["group", "supergroup"].includes(member.chat?.type) || !Number.isSafeInteger(member.chat?.id)) return "ignored";
+    const group = await getGroupByChat(env.DB, member.chat.id);
+    if (!group) return "ignored";
+    const active = ["member", "administrator"].includes(member.new_chat_member?.status) ? 1 : 0;
+    await env.DB.prepare("UPDATE groups SET active = ? WHERE id = ?").bind(active, group.id).run();
+    return active ? "group-reactivated" : "group-deactivated";
+  }
   return "ignored";
 }
 
@@ -209,6 +374,34 @@ export async function handleRequest(request, env, injected = {}) {
     logger: injected.logger ?? console };
   const url = new URL(request.url);
   const api = url.pathname.match(/^\/api\/p\/([A-Za-z0-9_-]{8,64})\/(scores|summary|version)$/);
+  const groupApi = url.pathname.match(/^\/api\/g\/([A-Za-z0-9_-]{8,64})\/(scores|summary|version)$/);
+  if (groupApi) {
+    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    if (!env.DB) return json({ error: "Storage unavailable" }, 503);
+    try {
+      const group = await getGroupBySlug(env.DB, groupApi[1]);
+      if (!group) return json({ error: "Not found" }, 404);
+      const players = await getGroupPlayers(env.DB, group.id);
+      const publicIds = new Map(players.map((player, index) => [player.userId, `p${index + 1}`]));
+      if (groupApi[2] === "scores") {
+        const month = url.searchParams.get("month") ?? "";
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return json({ error: "Use month=YYYY-MM" }, 400);
+        const scores = await getGroupMonth(env.DB, group.id, month);
+        return json({ month, scores: scores.map(({ userId, ...row }) => ({ ...row, userId: publicIds.get(userId) })) });
+      }
+      if (groupApi[2] === "summary") {
+        const month = url.searchParams.get("month") || gameToday(options.now()).slice(0, 7);
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return json({ error: "Use month=YYYY-MM" }, 400);
+        const totals = summarizeGroup(await getGroupAllScores(env.DB, group.id), players, month, gameToday(options.now()));
+        return json({ title: group.title, today: gameToday(options.now()), month,
+          ...totals, players: totals.players.map(({ userId, periods, ...player }) => ({
+            ...player, userId: publicIds.get(userId),
+            periods: periods.map(({ userId: _ignored, ...period }) => period),
+          })) });
+      }
+      return json({ revision: group.revision, today: gameToday(options.now()) });
+    } catch { options.logger.error("Group read failed"); return json({ error: "Storage unavailable" }, 503); }
+  }
   if (api) {
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
     if (!env.DB) return json({ error: "Storage unavailable" }, 503);
@@ -251,6 +444,13 @@ export async function handleRequest(request, env, injected = {}) {
       { status: asset.status, headers: asset.headers });
   }
   const pairPage = url.pathname.match(/^\/p\/([A-Za-z0-9_-]{8,64})\/?$/);
+  const groupPage = url.pathname.match(/^\/g\/([A-Za-z0-9_-]{8,64})\/?$/);
+  if (groupPage) {
+    if (!env.DB) return new Response("Unavailable", { status: 503 });
+    const group = await getGroupBySlug(env.DB, groupPage[1]);
+    if (!group) return new Response("Not found", { status: 404 });
+    return env.ASSETS?.fetch(new Request(new URL("/group.html", url))) ?? new Response("Not found", { status: 404 });
+  }
   if (pairPage) {
     if (!env.DB) return new Response("Unavailable", { status: 503 });
     const pair = await getPairBySlug(env.DB, pairPage[1]);
@@ -271,9 +471,28 @@ export async function scheduleDailyReminders(env, injected = {}) {
     try { await env.REMINDERS.sendBatch(messages); }
     catch { await failQueuedReminders(env.DB, date, now.toISOString()); }
   }
+  const groups = await queueGroupReminders(env.DB, date, now.toISOString(), Number(env.MAX_GROUPS) || 25);
+  if (groups.length) {
+    try { await env.REMINDERS.sendBatch(groups.map(group => ({ body: { groupId: group.id, gameDate: date } }))); }
+    catch {
+      for (const group of groups) await setGroupReminderStatus(env.DB, group.id, date, "failed");
+    }
+  }
 }
 
 export async function deliverReminder(env, job, injected = {}) {
+  if (validId(job?.groupId)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(job?.gameDate ?? "")) return;
+    const group = await getGroupById(env.DB, job.groupId);
+    if (!group?.active) return;
+    if (!await claimGroupReminderDelivery(env.DB, group.id, job.gameDate)) return;
+    try {
+      const sent = await telegram(env, injected.fetcher ?? fetch, "sendMessage", { chat_id: group.chat_id,
+        text: `Daily Dive time 🦐\nhttps://krillion.io/\n\nScore calendar: ${env.PUBLIC_ORIGIN}/g/${group.slug}\nPaste your copied results here when you finish.` });
+      await setGroupReminderStatus(env.DB, group.id, job.gameDate, "sent", sent.message_id ?? null);
+    } catch { await setGroupReminderStatus(env.DB, group.id, job.gameDate, "failed"); }
+    return;
+  }
   if (!validId(job?.pairId) || !/^\d{4}-\d{2}-\d{2}$/.test(job?.gameDate ?? "")) return;
   if (!await claimReminderDelivery(env.DB, job.pairId, job.gameDate)) return;
   const now = (injected.now ?? (() => new Date()))();

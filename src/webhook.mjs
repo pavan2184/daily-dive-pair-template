@@ -8,7 +8,7 @@ export async function registerWebhook({ botToken, workerUrl, webhookSecret }, fe
   const response = await fetcher(`https://api.telegram.org/bot${botToken}/setWebhook`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url: endpoint, secret_token: webhookSecret,
-      allowed_updates: ["message", "business_connection", "business_message", "callback_query"] }),
+      allowed_updates: ["message", "business_connection", "business_message", "callback_query", "my_chat_member"] }),
   });
   const body = await response.json().catch(() => null);
   if (!response.ok || body?.ok !== true) throw new Error("Telegram rejected the webhook registration");

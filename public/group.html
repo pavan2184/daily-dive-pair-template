@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071b2a">
+  <title>Daily Dive · Group calendar</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/group.css">
+  <script type="module" src="/group-app.mjs"></script>
+</head>
+<body>
+  <main class="ocean">
+    <header class="masthead"><a href="https://krillion.io/" class="brand">✳ KRILLION <span>/</span> DAILY DIVE</a><a href="https://krillion.io/" class="play" target="_blank" rel="noreferrer">PLAY TODAY ↗</a></header>
+    <section class="hero"><p class="eyebrow">MISSION CONTROL / GROUP DIVE</p><h1 id="group-title">DAILY DIVE</h1><p>One dive a day. One shared scoreboard.</p></section>
+    <section class="panel" aria-labelledby="calendar-title">
+      <div class="section-head"><div><p class="eyebrow">MISSION LOG / DAILY DIVE</p><h2 id="calendar-title"></h2></div><div class="month-nav"><button id="previous" type="button" aria-label="Previous month">‹</button><button id="next" type="button" aria-label="Next month">›</button></div></div>
+      <div id="legend" class="legend"></div><div class="weekday"><span>SUN</span><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span></div><div id="calendar" class="calendar" aria-label="Daily scores"></div>
+    </section>
+    <div class="below"><section class="panel" aria-labelledby="selected-title"><p class="eyebrow" id="selected-date">SELECTED DIVE</p><h2 id="selected-title">PICK A DAY</h2><p id="selected-status" class="status">Select a date to see the scores.</p><div id="selected-scores" class="score-list"></div></section>
+      <section class="panel" aria-labelledby="month-title"><p class="eyebrow">THIS MONTH / SCOREBOARD</p><h2 id="month-title">MONTHLY TOTALS</h2><div id="rockets" class="rockets" aria-label="Monthly points shown as rocket heights"></div><p class="subtle">Rocket height follows each player's monthly points.</p><div id="month-scores" class="score-list"></div></section></div>
+    <section class="panel" aria-labelledby="all-time-title"><p class="eyebrow">ALL-TIME / GROUP SCOREBOARD</p><h2 id="all-time-title">THE LONG GAME</h2><p class="subtle">Past dives count once the next game day opens. Missing scores can be added later.</p><div id="all-time" class="all-time"></div><p id="ties" class="subtle"></p></section>
+    <footer>Scores come from copied Krillion Daily Dive results in this group's Telegram chat. Anyone with this link can view them.</footer>
+  </main>
+</body>
+</html>

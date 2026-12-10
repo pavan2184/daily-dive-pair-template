@@ -10,7 +10,7 @@ test("registration sets only the updates this template needs", async () => {
   };
   await registerWebhook({ botToken: "123:abc", workerUrl: "https://example.workers.dev", webhookSecret: "long-random-secret" }, fetcher);
   assert.equal(calls[0].body.url, "https://example.workers.dev/api/telegram");
-  assert.deepEqual(calls[0].body.allowed_updates, ["message", "business_connection", "business_message", "callback_query"]);
+  assert.deepEqual(calls[0].body.allowed_updates, ["message", "business_connection", "business_message", "callback_query", "my_chat_member"]);
   assert.equal(calls[0].body.secret_token, "long-random-secret");
 });
 

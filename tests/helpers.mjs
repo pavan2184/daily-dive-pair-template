@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 export function makeDb() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
-  for (const file of ["0001_init.sql"]) {
+  for (const file of ["0001_init.sql", "0002_groups.sql"]) {
     sqlite.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
   }
   const prepare = (sql, params = []) => ({
