@@ -351,8 +351,29 @@ async function groupMessage(message, env, options, url) {
 }
 
 async function update(body, env, options, url) {
-  if (body?.message) return ["group", "supergroup"].includes(body.message.chat?.type) ?
-    groupMessage(body.message, env, options, url) : direct(body.message, env, options, url);
+  if (body?.message) {
+    const message = body.message;
+    if (["group", "supergroup"].includes(message.chat?.type)) {
+      const oldChatId = message.migrate_from_chat_id ?? message.chat.id;
+      const newChatId = message.migrate_to_chat_id ?? message.chat.id;
+      if (message.migrate_from_chat_id || message.migrate_to_chat_id) {
+        if (!Number.isSafeInteger(oldChatId) || !Number.isSafeInteger(newChatId) ||
+            oldChatId >= 0 || newChatId >= 0) return "ignored";
+        const group = await getGroupByChat(env.DB, oldChatId);
+        if (!group) return "ignored";
+        await env.DB.prepare("UPDATE groups SET chat_id = ? WHERE id = ?").bind(newChatId, group.id).run();
+        return "group-migrated";
+      }
+      if (validId(message.left_chat_member?.id) && Number.isSafeInteger(message.chat.id)) {
+        const group = await getGroupByChat(env.DB, message.chat.id);
+        if (!group) return "ignored";
+        return await leaveGroup(env.DB, group.id, message.left_chat_member.id,
+          nextGameDate(options.now())) ? "group-player-left" : "ignored";
+      }
+      return groupMessage(message, env, options, url);
+    }
+    return direct(message, env, options, url);
+  }
   if (body?.business_connection) return connection(body.business_connection, env);
   if (body?.callback_query) return callback(body.callback_query, env, options, url);
   if (body?.business_message) return business(body.business_message, env, options);

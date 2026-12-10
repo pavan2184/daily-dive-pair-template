@@ -191,3 +191,30 @@ test("a failed group reminder is recorded and a Telegram send failure does not l
   assert.equal(DB.raw.prepare("SELECT score FROM group_scores").get().score, 310);
   DB.close();
 });
+
+test("a player leaving the Telegram group stops future scores without erasing history", async () => {
+  const { DB, send, message, callback, injected } = fixture();
+  await send(message(-1001, 11, "/dive_setup"));
+  await send(callback(-1001, 22, "group:join:1", "b"));
+  await send(message(-1001, 22, "Krillion #147\n300", 2));
+  const left = message(-1001, 11, "", 3);
+  left.message.left_chat_member = { id: 22, first_name: "Sam" };
+  assert.equal((await (await send(left)).json()).status, "group-player-left");
+  injected.now = () => new Date("2026-12-10T08:00:00Z");
+  assert.equal((await (await send(message(-1001, 22, "Krillion #148\n350", 4))).json()).status, "ignored");
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) AS n FROM group_scores").get().n, 1);
+  DB.close();
+});
+
+test("a Telegram group upgrade retains its calendar and rejects the old chat ID", async () => {
+  const { DB, send, message, callback, env, injected } = fixture();
+  await send(message(-1001, 11, "/dive_setup"));
+  const migrated = message(-1001, 11, "", 2);
+  migrated.message.migrate_to_chat_id = -1002;
+  assert.equal((await (await send(migrated)).json()).status, "group-migrated");
+  assert.equal((await (await send(callback(-1001, 22, "group:join:1", "old"))).json()).status, "ignored");
+  assert.equal((await (await send(callback(-1002, 22, "group:join:1", "new"))).json()).status, "group-joined");
+  assert.equal((await (await send(message(-1002, 22, "Krillion #147\n310", 3))).json()).status, "recorded");
+  assert.equal((await handleRequest(new Request("https://example.workers.dev/g/group-slug-1"), env, injected)).status, 200);
+  DB.close();
+});
